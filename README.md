@@ -46,6 +46,15 @@ Any other flag can also be set in this file; values from the file act as default
 hostio-cli -mode <domain|lookup> -type <endpoint-type> [-target <value>] [flags]
 ```
 
+The help is contextual: each step of the invocation has its own guide, shown with `-h`/`--help` or by simply stopping at that step:
+
+```sh
+hostio-cli -h                          # overview, modes and all flags
+hostio-cli -mode domain -h             # endpoint types of domain mode
+hostio-cli -mode lookup -t ip -h       # guide for the lookup/ip endpoint
+hostio-cli -mode lookup -t ip          # same guide when no target is given (and stdin is not piped)
+```
+
 | Flag         | Description                                                              | Default |
 | ------------ | ------------------------------------------------------------------------ | ------- |
 | `-mode`      | API mode: `domain` or `lookup` (required)                                |         |

@@ -36,11 +36,6 @@ type Options struct {
 	Silent  bool
 }
 
-var modeTypes = map[string][]string{
-	"domain": {"web", "dns", "related", "full"},
-	"lookup": {"ip", "ns", "mx", "asn", "backlinks", "redirects", "facebook", "twitter", "instagram", "email", "gtm", "googleanalytics", "adsense"},
-}
-
 var allowedLimits = map[int]bool{
 	0: true, 1: true, 5: true, 10: true, 25: true, 100: true, 250: true, 1000: true,
 }
@@ -59,26 +54,19 @@ func allowedLimitsString() string {
 }
 
 func Validate(opts *Options) error {
-	types, ok := modeTypes[opts.Mode]
 	if opts.Mode == "" {
-		return fmt.Errorf("-mode is required (domain or lookup)")
+		return fmt.Errorf("-mode is required (one of: %s)", strings.Join(ModeNames(), ", "))
 	}
-	if !ok {
-		return fmt.Errorf("invalid -mode %q: must be one of: domain, lookup", opts.Mode)
+	mode := LookupMode(opts.Mode)
+	if mode == nil {
+		return fmt.Errorf("invalid -mode %q: must be one of: %s", opts.Mode, strings.Join(ModeNames(), ", "))
 	}
 
 	if opts.Type == "" {
-		return fmt.Errorf("-type is required for -mode %s (one of: %s)", opts.Mode, strings.Join(types, ", "))
+		return fmt.Errorf("-type is required for -mode %s (one of: %s)", opts.Mode, strings.Join(mode.EndpointNames(), ", "))
 	}
-	valid := false
-	for _, t := range types {
-		if opts.Type == t {
-			valid = true
-			break
-		}
-	}
-	if !valid {
-		return fmt.Errorf("invalid -type %q for -mode %s: must be one of: %s", opts.Type, opts.Mode, strings.Join(types, ", "))
+	if mode.LookupEndpoint(opts.Type) == nil {
+		return fmt.Errorf("invalid -type %q for -mode %s: must be one of: %s", opts.Type, opts.Mode, strings.Join(mode.EndpointNames(), ", "))
 	}
 
 	if !allowedLimits[opts.Limit] {
@@ -167,11 +155,7 @@ func (r *Runner) resolveTarget() (string, error) {
 		return r.opts.Target, nil
 	}
 
-	stat, err := os.Stdin.Stat()
-	if err != nil {
-		return "", fmt.Errorf("checking stdin: %w", err)
-	}
-	if stat.Mode()&os.ModeCharDevice != 0 {
+	if !StdinPiped() {
 		return "", errors.New("no target provided: pass -target or pipe a value via stdin (e.g. echo \"google.com\" | hostio-cli -mode domain -type full)")
 	}
 
@@ -185,6 +169,16 @@ func (r *Runner) resolveTarget() (string, error) {
 		return "", fmt.Errorf("reading stdin: %w", err)
 	}
 	return "", errors.New("no target provided: stdin was empty")
+}
+
+// StdinPiped reports whether stdin carries piped or redirected data rather
+// than an interactive terminal.
+func StdinPiped() bool {
+	stat, err := os.Stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return stat.Mode()&os.ModeCharDevice == 0
 }
 
 func buildURL(opts *Options, target string) string {
