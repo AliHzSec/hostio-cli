@@ -54,11 +54,30 @@ func main() {
 		flagSet.BoolVar(&versionFlag, "version", false, "display the current version"),
 	)
 
+	// Contextual help: when -h/--help is combined with a mode (and
+	// optionally a type), print the guide for the next step instead of the
+	// full flag listing. The scan runs before goflags.Parse because goflags
+	// handles -h itself with a flat dump of every flag.
+	scan := runner.ScanArgs(os.Args[1:])
+	if scan.Help {
+		printHelpGuide(flagSet, scan)
+		return
+	}
+
+	// A bare invocation gets the same top-level guide as -h. goflags only
+	// prints its usage when os.Args itself contains -h, so append it before
+	// handing "-h" to Parse, which prints the usage and exits 0.
+	if len(os.Args) == 1 {
+		flagSet.SetCustomHelpText(runner.GeneralGuideText())
+		os.Args = append(os.Args, "-h")
+		_ = flagSet.Parse([]string{"-h"}...)
+		return
+	}
+
 	if err := flagSet.Parse(); err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
-
 	// Track explicitly passed flags: domain mode must reject -limit/-page
 	// instead of silently ignoring them, and a CLI-provided token takes
 	// precedence over the environment variable and the config file.
@@ -81,6 +100,21 @@ func main() {
 		return
 	}
 
+	// Guide the user to the next step instead of failing when the
+	// invocation stops mid-way: a mode without a type lists the valid
+	// types, and a mode/type pair without a target (and nothing piped via
+	// stdin) shows the endpoint guide.
+	if mode := runner.LookupMode(opts.Mode); mode != nil {
+		if opts.Type == "" {
+			runner.PrintModeGuide(os.Stdout, mode)
+			return
+		}
+		if endpoint := mode.LookupEndpoint(opts.Type); endpoint != nil && opts.Target == "" && !runner.StdinPiped() {
+			runner.PrintEndpointGuide(os.Stdout, mode, endpoint)
+			return
+		}
+	}
+
 	if !opts.Silent {
 		banner.Print()
 	}
@@ -99,4 +133,27 @@ func main() {
 		}
 		logger.Fatalf("%v", err)
 	}
+}
+
+// printHelpGuide prints the help that matches how far the invocation got:
+// the endpoint guide when a type is known, the mode's type listing when only
+// a mode is known, and otherwise the default flag listing extended with the
+// modes overview. The last case delegates to goflags' own usage, which exits
+// the process after printing.
+func printHelpGuide(flagSet *goflags.FlagSet, scan runner.ArgScan) {
+	mode := runner.LookupMode(scan.Mode)
+	if mode == nil {
+		flagSet.SetCustomHelpText(runner.GeneralGuideText())
+		_ = flagSet.Parse(os.Args[1:]...)
+		return
+	}
+	if scan.Type == "" {
+		runner.PrintModeGuide(os.Stdout, mode)
+		return
+	}
+	if endpoint := mode.LookupEndpoint(scan.Type); endpoint != nil {
+		runner.PrintEndpointGuide(os.Stdout, mode, endpoint)
+		return
+	}
+	runner.PrintModeGuide(os.Stdout, mode)
 }
